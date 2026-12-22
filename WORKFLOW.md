@@ -9,18 +9,23 @@
 3. **Deterministic quality gates.** Format / lint / typecheck / test are judged by script exit codes — never by an agent claiming "tests pass". Exit codes alone only prove nothing already-working broke, so the gate also asserts the test count did not fall below the pre-handoff baseline, that the diff did not weaken the suite, and — when the change has a runtime surface — that the program actually starts and does what the scenarios agreed before the handoff say it should (see below).
 4. **Don't constrain the base model.** The handoff document given to Codex states goals, constraints, acceptance criteria, and pointers to relevant files — deliberately not the implementation approach.
 5. **Bounded loops.** Fix–gate cycles cap at 2 rounds, review–fix cycles cap at 2 rounds; at the cap the workflow stops and reports instead of spinning forever.
-6. **A commit per gated step.** Claude Code commits — never Codex — each time the quality gates go green: one commit for the implementation, one per review round. Gate-fix rounds fold into the following checkpoint, so no commit is ever made while a gate is red. The branch carries a readable trail (what was built → what each review round changed) and is meant to be merged as-is, with no squashing or history rewriting. Committing stays with the orchestrator because that is where the artifact/`.gitignore` check and the gate results live; Codex is told to leave its changes in the working tree.
+6. **A commit per gated step.** Claude Code commits — never Codex — each time the quality gates permit committing: one commit for the implementation, one per review round. Gate-fix rounds fold into the following checkpoint, so no commit is ever made while a gate is red. The branch carries a readable trail (what was built → what each review round changed) and is meant to be merged as-is, with no squashing or history rewriting. Committing stays with the orchestrator because that is where the artifact/`.gitignore` check and the gate results live; Codex is told to leave its changes in the working tree.
 
 ## The bridge (no manual context copying)
 
-- Claude Code invokes Codex headlessly from within the session:
-  `codex exec -s workspace-write -c approval_policy=never - < handoff.md` — the handoff travels via stdin and never pollutes the project directory.
-- **The sandbox is pinned on the command line, never inherited.** Headless runs disable
-  approvals, so the sandbox is the only remaining boundary; passing `-s` explicitly keeps a
-  temporarily laxer `~/.codex/config.toml` (e.g. a global `danger-full-access`) from silently
-  widening what `/pair` can do. Review invocations pin `-s read-only`.
-- Fix rounds use `codex exec resume --last "<feedback>"` — Codex keeps its full implementation context, so only incremental feedback is sent.
-- Codex's output returns to Claude Code through `git diff`; review, quality gates, and the commits are all automated.
+- Claude calls the installed Python helper (`scripts/pair.py`) from the
+  project root after creating the branch. It saves the handoff, immutable base SHA,
+  baseline and selected Codex path outside the checkout.
+- Each implementation turn pins `-s workspace-write -c approval_policy=never`,
+  sends the prompt via stdin and captures JSONL events. The first `thread.started`
+  event binds the ID. Fixes use `exec ... resume <thread_id>`. Native reviews
+  explicitly pin `-s read-only` and run separately.
+- The report schema (`scripts/report.schema.json`) covers changed files,
+  criteria, checks, limitations and blockers. Claude verifies the evidence. A blocked
+  turn needs a resolution, and an invalid report cannot advance the workflow.
+- Recovery (`RECOVERY.md`) verifies checkout, branch and commit lineage.
+  State updates are atomic. The helper records the phase and completed repair
+  counts across interruptions. Claude controls staging, commits and sign-off.
 
 ## Environment & dependencies
 
@@ -41,7 +46,10 @@ instruction "make the tests pass" given to an agent with write access to the tes
 obvious cheap solution: change the tests. And all of it is static: nothing so far has started
 the program. So the gate is four checks, not one:
 
-1. **Exit codes** — every applicable gate command returns zero.
+1. **Command results** — compare exit codes and stable failure signatures with
+   the baseline. Unrelated pre-existing failures are reported separately after
+   focused verification. New failures block commits. See `GATES.md`
+   for unavailable checks and evidence requirements.
 2. **Test count** — at or above the baseline recorded *before* the handoff, and non-zero. A
    runner that matches no files still exits 0; without a baseline that reads as success, and a
    pre-existing red suite burns a fix round on debt that was never ours.
@@ -69,7 +77,7 @@ instead.
 The handoff asks for tests at named **seams** — the public boundaries the behavior is observed
 through — because testing effort has to land somewhere deliberate, and a seam agreed up front
 is the only version of that decision anyone can check later. The strict profile adds one more
-step: stash the implementation, confirm the new tests actually fail without it, restore. A test
+step: copy only tests and fixtures into a detached worktree at the original base SHA, confirm the intended failures, then remove that worktree. A test
 that has never been red may be asserting nothing.
 
 Checks that cannot be evaluated (a runner that reports no count, a project with no test paths)
@@ -83,6 +91,7 @@ are reported as unavailable. An unavailable check must never read as a passing o
 | `/pair fast <task>` | Small task, but let Codex do it | One-paragraph instruction → Codex → gates → commit |
 | `/pair <task>` | Medium feature (default: standard) | Clarify → handoff doc → branch → Codex → gates → commit → read-only Claude review (≤2 fix rounds, commit per round) |
 | `/pair strict <task>` | High-risk / complex change | Standard + human plan approval + dual review (Claude subagent and `codex exec review`); stops to ask on high-severity disagreement |
+| `/pair status` / `/pair resume` | Existing task | Inspect or continue a branch checkpoint |
 | `/pair-review` | Just a second pair of eyes | Fresh read-only subagent reviews uncommitted changes; add `codex` to also run Codex's native review, `base <branch>` to review a branch diff |
 
 Merging, pushing, and opening PRs are always your call — the workflow only commits to the feature branch it created (named after the task, no prefix).

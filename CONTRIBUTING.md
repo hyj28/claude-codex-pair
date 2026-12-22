@@ -18,6 +18,7 @@ outcome. Before opening a pull request, run:
 ```bash
 shellcheck install.sh
 bash -n install.sh
+python3 -B -m unittest discover -s tests -v
 ```
 
 Also install into a temporary `CLAUDE_SKILLS_DIR` and confirm that `pair/SKILL.md`,
