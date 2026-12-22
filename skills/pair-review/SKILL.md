@@ -1,6 +1,7 @@
 ---
 name: pair-review
-description: Standalone cross-review of current git changes with a fresh read-only reviewer, optionally adding Codex's native review. ONLY runs when the user explicitly types /pair-review. NEVER activate automatically.
+description: Review uncommitted changes or a branch diff in fresh read-only context, optionally with Codex.
+disable-model-invocation: true
 ---
 
 # /pair-review — quick second pair of eyes on current changes
@@ -18,7 +19,8 @@ Lightweight standalone review, for when the full /pair workflow is not in play
   - uncommitted scope: `codex exec -s read-only -c approval_policy=never review --uncommitted`
   - base scope: `codex exec -s read-only -c approval_policy=never review --base <branch>`
 
-  Pass `-s read-only` explicitly — reviewing never needs write access, and the sandbox must
+  Resolve the user-selected working Codex executable first. Use its absolute path if PATH
+  selects a stale launcher. Pass `-s read-only` explicitly — reviewing never needs write access, and the sandbox must
   not be inherited from `~/.codex/config.toml`, which may be temporarily set to a laxer mode.
 
 ## Procedure

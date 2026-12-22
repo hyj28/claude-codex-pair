@@ -5,6 +5,13 @@ All notable changes to claude-codex-pair are documented here. Releases follow
 
 ## [Unreleased]
 
+- Bind each task to one Codex thread and validate structured implementation reports.
+- Add `/pair status` and `/pair resume` with local branch checkpoints and repair budgets.
+- Require manual invocation in both Claude Code skills.
+- Separate pre-existing failures from regressions and verify strict tests in a temporary worktree.
+- Exercise recovery, failure classification and Git isolation in offline CI tests.
+- Require Python 3.9+ on macOS or Linux and a Codex CLI supporting structured resumes.
+
 ## [0.2.0] - 2026-08-27
 
 ### Added

@@ -37,7 +37,14 @@ jobs:
           # Installing twice must be idempotent, not additive or destructive.
           CLAUDE_SKILLS_DIR="$dest" ./install.sh >/dev/null
           [ -f "$dest/pair/WORKFLOW.md" ] || { echo "MISSING after reinstall: pair/WORKFLOW.md"; status=1; }
+          diff -r skills/pair/scripts "$dest/pair/scripts" || status=1
+          for f in GATES.md RECOVERY.md; do
+            diff -q "skills/pair/$f" "$dest/pair/$f" || status=1
+          done
           exit "$status"
+
+      - name: Exercise resumable turns, gates and isolated strict checks
+        run: python3 -B -m unittest discover -s tests -v
 
       - name: Skill frontmatter is well formed
         run: |
@@ -55,10 +62,9 @@ jobs:
             # The directory name is what Claude Code matches on, so it has to agree.
             [ "$name" = "$dir_name" ] || { echo "$f: name '$name' != directory '$dir_name'"; status=1; }
             # These skills must never self-activate; the guarantee is load-bearing.
-            case "$desc" in
-              *NEVER\ activate*) ;;
-              *) echo "$f: description drops the never-auto-activate guarantee"; status=1 ;;
-            esac
+            if ! printf '%s\n' "$block" | grep -qx 'disable-model-invocation: true'; then
+              echo "$f: must require explicit invocation"; status=1
+            fi
             echo "checked $f (name=$name)"
           done
           exit "$status"
